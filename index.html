@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Analog Clock</title>
+
+  <!-- iOS installable PWA helpers -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#000000">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #000;
+      color: #fff;
+      font-family: -apple-system, system-ui, ui-sans-serif, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .app {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      height: 100dvh;
+      width: 100%;
+    }
+    header, footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem;
+      padding: .75rem 1rem;
+      background: rgba(255,255,255,0.04);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    header h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 0;
+      letter-spacing: .02em;
+      color: rgba(255,255,255,0.82);
+    }
+    .controls {
+      display: flex;
+      gap: .5rem;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    button, select, input[type="checkbox"] {
+      font: inherit;
+      color: #fff;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 999px;
+      padding: .35rem .75rem;
+    }
+    button:hover {
+      background: rgba(255,255,255,0.12);
+      cursor: pointer;
+    }
+    #canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: manipulation;
+    }
+    footer small {
+      color: rgba(255,255,255,0.6);
+    }
+    .spacer { flex: 1; }
+    .checkbox {
+      display: inline-flex; gap: .35rem; align-items: center;
+      font-size: .9rem;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Analog Clock</h1>
+    <div class="controls">
+      <label class="checkbox">
+        <input id="seconds" type="checkbox" checked>
+        <span>Show seconds</span>
+      </label>
+      <label class="checkbox">
+        <input id="sweep" type="checkbox" checked>
+        <span>Sweep seconds</span>
+      </label>
+      <label class="checkbox">
+        <input id="ticks" type="checkbox" checked>
+        <span>Tick marks</span>
+      </label>
+      <select id="face">
+        <option value="classic" selected>Classic</option>
+        <option value="minimal">Minimal</option>
+        <option value="bold">Bold</option>
+      </select>
+      <button id="fullscreen">Fullscreen</button>
+    </div>
+  </header>
+
+  <canvas id="canvas"></canvas>
+
+  <footer>
+    <div class="spacer"></div>
+    <small>Install: Share ▸ Add to Home Screen</small>
+  </footer>
+</div>
+
+<script>
+// Register service worker (PWA offline)
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js');
+  });
+}
+
+// Basic fullscreen helper
+const fullscreenBtn = document.getElementById('fullscreen');
+fullscreenBtn.addEventListener('click', async () => {
+  const el = document.documentElement;
+  if (!document.fullscreenElement) {
+    await el.requestFullscreen?.();
+  } else {
+    await document.exitFullscreen?.();
+  }
+});
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// UI controls
+const showSeconds = document.getElementById('seconds');
+const sweep = document.getElementById('sweep');
+const ticks = document.getElementById('ticks');
+const face = document.getElementById('face');
+
+function resizeCanvas() {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // draw in CSS pixels
+}
+window.addEventListener('resize', resizeCanvas, { passive: true });
+resizeCanvas();
+
+function draw() {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+
+  const size = Math.min(w, h);
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = Math.floor(size * 0.45);
+
+  // Background ring / face
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Face styles
+  if (face.value === 'classic') {
+    // subtle radial face
+    const grad = ctx.createRadialGradient(0, 0, r*0.1, 0, 0, r*1.05);
+    grad.addColorStop(0, 'rgba(255,255,255,0.04)');
+    grad.addColorStop(1, 'rgba(255,255,255,0.00)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r*1.05, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.stroke();
+  } else if (face.value === 'minimal') {
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.stroke();
+  } else { // bold
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.stroke();
+  }
+
+  // Ticks
+  if (ticks.checked) {
+    for (let i = 0; i < 60; i++) {
+      const ang = (Math.PI * 2) * (i / 60);
+      const isHour = i % 5 === 0;
+      const len = isHour ? r * 0.12 : r * 0.06;
+      ctx.lineWidth = isHour ? 3 : 1.5;
+      ctx.strokeStyle = 'rgba(255,255,255,' + (isHour ? '0.9' : '0.5') + ')';
+      const x1 = Math.cos(ang) * (r - len);
+      const y1 = Math.sin(ang) * (r - len);
+      const x2 = Math.cos(ang) * (r - 2);
+      const y2 = Math.sin(ang) * (r - 2);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  }
+
+  const now = new Date();
+  const ms = now.getMilliseconds();
+  const sec = now.getSeconds() + (sweep.checked ? ms/1000 : 0);
+  const min = now.getMinutes() + sec / 60;
+  const hr  = ((now.getHours() % 12) + min / 60);
+
+  // Hour hand
+  ctx.save();
+  ctx.rotate((Math.PI * 2) * (hr / 12));
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 5.5;
+  ctx.beginPath();
+  ctx.moveTo(-r*0.10, 0);
+  ctx.lineTo(r*0.55, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Minute hand
+  ctx.save();
+  ctx.rotate((Math.PI * 2) * (min / 60));
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-r*0.14, 0);
+  ctx.lineTo(r*0.78, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Second hand (optional)
+  if (showSeconds.checked) {
+    ctx.save();
+    ctx.rotate((Math.PI * 2) * (sec / 60));
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,80,80,0.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-r*0.18, 0);
+    ctx.lineTo(r*0.85, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Center cap
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, Math.PI*2); ctx.fill();
+
+  ctx.restore();
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// iOS "keep screen on" note: true wake lock isn't supported on iOS Safari at time of writing.
+// Tip the user to set Auto-Lock to "Never" when using this as a desk clock.
+</script>
+</body>
+</html>
